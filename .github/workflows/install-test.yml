@@ -1,0 +1,60 @@
+name: Install test
+
+on:
+  push:
+    branches:
+      - 'main'
+      - 'master'
+    paths:
+      - 'bucket/**'
+      - '.github/workflows/install-test.yml'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: scoop install, run, uninstall
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout Bucket
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Scoop
+        run: |
+          iex "& {$(irm get.scoop.sh)} -RunAsAdmin"
+          Join-Path (Resolve-Path ~).Path 'scoop\shims' >> $env:GITHUB_PATH
+      - name: Install every manifest from this checkout
+        run: |
+          scoop bucket add calyiex "$env:GITHUB_WORKSPACE"
+          Get-ChildItem bucket\*.json | ForEach-Object {
+            scoop install "calyiex/$($_.BaseName)"
+            if ($LASTEXITCODE -ne 0) { throw "scoop install $($_.BaseName) failed" }
+          }
+      - name: perf-watcher files, shortcut and start
+        run: |
+          $dir = scoop prefix perf-watcher
+          foreach ($f in 'perf-watcher.exe', 'perf_watcher.py', 'tray.py', 'overlay.py', 'perf-watcher.ico') {
+            if (-not (Test-Path "$dir\$f")) { throw "missing $f in $dir" }
+          }
+          Get-ChildItem $dir | Format-Table Name, Length
+          $lnk = Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs\Scoop Apps\perf-watcher.lnk'
+          if (-not (Test-Path $lnk)) { throw "start menu shortcut missing: $lnk" }
+          $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+          "shortcut: $($s.TargetPath) $($s.Arguments)"
+          $p = Start-Process $s.TargetPath -ArgumentList $s.Arguments -WorkingDirectory $dir -PassThru
+          Start-Sleep 15
+          if ($p.HasExited) { throw "perf-watcher exited with code $($p.ExitCode)" }
+          "perf-watcher runs, PID $($p.Id)"
+          & "$dir\python.exe" "$dir\perf_watcher.py" --version
+          Start-Process "$dir\perf-watcher.exe" -ArgumentList "`"$dir\perf_watcher.py`"", '--stop' -Wait
+          if (-not $p.WaitForExit(20000)) { throw 'perf-watcher did not stop on --stop' }
+          'stopped cleanly'
+      - name: Uninstall
+        run: |
+          scoop uninstall perf-watcher
+          if ($LASTEXITCODE -ne 0) { throw 'scoop uninstall failed' }
