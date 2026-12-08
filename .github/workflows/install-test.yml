@@ -30,9 +30,9 @@ jobs:
           Join-Path (Resolve-Path ~).Path 'scoop\shims' >> $env:GITHUB_PATH
       - name: Install every manifest from this checkout
         run: |
-          scoop bucket add calyiex "$env:GITHUB_WORKSPACE"
+          # install from the checked-out manifest files, so a pull request tests its own changes
           Get-ChildItem bucket\*.json | ForEach-Object {
-            scoop install "calyiex/$($_.BaseName)"
+            scoop install $_.FullName
             if ($LASTEXITCODE -ne 0) { throw "scoop install $($_.BaseName) failed" }
           }
       - name: perf-watcher files, shortcut and start
